@@ -2,3 +2,9 @@
 *.out
 2024/.env
 2025/.env
+2026/.env
+2025/day*/part*/obj_dir/
+2025/day*/part*/wave.vcd
+2025/day*/part*/result.txt
+2025/day*/part*/cycles.txt
+2026/day*/part*/result.txt

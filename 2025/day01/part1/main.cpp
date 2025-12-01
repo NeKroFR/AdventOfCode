@@ -1,83 +1,76 @@
 #include "Vtop.h"
 #include "verilated.h"
-#include "verilated_vcd_c.h"
 
 #include <iostream>
 #include <fstream>
+#include <vector>
+#include <string>
 
 using namespace std;
 
-auto parse = [](ifstream& in) -> vector<pair<bool,uint8_t>> {
-    vector<pair<bool,uint8_t>> out;
-    string line;
-    while (getline(in, line)) {
-        if (line.empty()) continue;
-        char dir_char = line[0];
-        string dist_str = line.substr(1);
-        int dist = stoi(dist_str) % 100;
-        out.emplace_back(dir_char == 'R', static_cast<uint8_t>(dist));
-    }
-    in.close();
-    return out;
-};
+#ifndef LANES
+#define LANES 64  // moves per clock, must match top/core parameter
+#endif
 
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     Vtop* top = new Vtop;
-    Verilated::traceEverOn(true);
-    VerilatedVcdC* tfp = new VerilatedVcdC;
-    top->trace(tfp, 99);
-    tfp->open("wave.vcd");
 
-    // Read input.txt
-    vector<pair<bool, uint8_t>> moves;
-    ifstream infile("../input.txt");
-    if (!infile) {
-        cerr << "Error: Cannot open input.txt" << endl;
-        return 1;
+    vector<pair<bool,int>> mv;
+    ifstream in("../input.txt");
+    if (!in) { cerr << "no input" << endl; return 1; }
+    string line;
+    while (getline(in, line)) {
+        if (line.empty()) continue;
+        mv.push_back({line[0] == 'R', stoi(line.substr(1))});
     }
 
-    moves = parse(infile);
-    
-    
-    // Simulation setup
-    top->clk = 0;
-    top->rst = 1;
-    top->valid = 0;
-    top->direction = 0;
-    top->distance = 0;
-    vluint64_t time = 0;
-
-    // Initial eval
+    long cycles = 0;
+    top->clk = 0; top->rst = 1; top->valid = 0;
+    for (int i = 0; i < LANES; i++) top->dst[i] = 0;
+#if LANES > 64
+    for (int w = 0; w < (LANES + 31) / 32; w++) {
+        top->dir.at(w) = 0;
+        top->mask.at(w) = 0;
+    }
+#else
+    top->dir = 0; top->mask = 0;
+#endif
     top->eval();
-    tfp->dump(time++);
 
-    // RESET
-    for (int i = 0; i < 8; ++i) {
-        top->clk = !top->clk;
-        top->eval();
-        tfp->dump(time++);
-    }
+    top->clk = 1; top->eval();
+    top->clk = 0; top->eval();
     top->rst = 0;
 
-    // Apply on posedge
-    for (const auto& m : moves) {
-        top->direction = m.first;
-        top->distance = m.second;
+    for (size_t i = 0; i < mv.size(); i += LANES) {
+        vector<uint64_t> db((LANES + 63) / 64, 0), mb((LANES + 63) / 64, 0);
+        for (int j = 0; j < LANES; j++) {
+            size_t k = i + j;
+            if (k < mv.size()) {
+                top->dst[j] = mv[k].second;
+                if (mv[k].first) db[j / 64] |= 1ULL << (j % 64);
+                mb[j / 64] |= 1ULL << (j % 64);
+            } else {
+                top->dst[j] = 0;
+            }
+        }
+#if LANES > 64
+        for (int w = 0; w < (LANES + 31) / 32; w++) {
+            top->dir.at(w)  = (uint32_t)(db[w / 2] >> (32 * (w % 2)));
+            top->mask.at(w) = (uint32_t)(mb[w / 2] >> (32 * (w % 2)));
+        }
+#else
+        top->dir = db[0];
+        top->mask = mb[0];
+#endif
         top->valid = 1;
-        top->clk = 1;
         top->eval();
-        tfp->dump(time++);
-        top->clk = 0;
-        top->eval();
-        tfp->dump(time++);
-        top->valid = 0;
+        top->clk = 1; top->eval(); cycles++;
+        top->clk = 0; top->eval();
     }
 
-    // Print result
     cout << top->count << endl;
-    tfp->close();
-    delete tfp;
+    cerr << "cycles=" << cycles << endl;
     delete top;
     return 0;
 }
