@@ -8,6 +8,9 @@
 
 using namespace std;
 
+#ifndef LANES
+#define LANES 64ULL  // IDs per clock, must match core parameter K
+#endif
 
 auto parse = [](ifstream& in) -> vector<pair<uint64_t, uint64_t>> {
     vector<pair<uint64_t, uint64_t>> ranges;
@@ -47,14 +50,16 @@ int main(int argc, char** argv) {
     }
 
     ranges = parse(infile);
-    
-    
+
+
     // Simulation setup
     top->clk = 0;
     top->rst = 1;
     top->valid = 0;
-    top->addend = 0;
+    top->base = 0;
+    top->last = 0;
     vluint64_t time = 0;
+    uint64_t cycles = 0;
 
     // Initial eval
     top->eval();
@@ -68,23 +73,25 @@ int main(int argc, char** argv) {
     }
     top->rst = 0;
 
-    // Apply on posedge
+    // Apply on posedge: one chunk of K IDs per clock
     for (const auto& r : ranges) {
-        for (uint64_t n = r.first; n <= r.second; n++) {
-            top->addend = n;
+        for (uint64_t b = r.first; b <= r.second; b += LANES) {
+            top->base = b;
+            top->last = r.second;
             top->valid = 1;
             top->clk = 1;
             top->eval();
             tfp->dump(time++);
+            cycles++;
             top->clk = 0;
             top->eval();
             tfp->dump(time++);
-            top->valid = 0;
         }
     }
 
     // Print result
     cout << top->count << endl;
+    cerr << "cycles=" << cycles << endl;
     tfp->close();
     delete tfp;
     delete top;
