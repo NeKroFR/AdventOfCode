@@ -1,7 +1,7 @@
 all: part1/result.txt part2/result.txt
 	@echo ""
 	@echo "+----------------------------+"
-	@echo "| Advent of Code 2024 day 03 |"
+	@echo "| Advent of Code 2025 day 03 |"
 	@echo "+----------------------------+"
 	@echo "Part 1: $$(cat part1/result.txt)"
 	@echo "Part 2: $$(cat part2/result.txt)"
